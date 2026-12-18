@@ -139,7 +139,7 @@ class GraphAttacker:
 
     @staticmethod
     def whiten_embeddings(H, relative_floor=1e-5):
-        """ZCA-equivalent whitening in the empirical feature eigenspace."""
+        """PCA whitening in the empirical feature eigenspace."""
         H = H - H.mean(dim=0, keepdim=True)
         denominator = max(H.size(0) - 1, 1)
         covariance = torch.mm(H.t(), H) / denominator

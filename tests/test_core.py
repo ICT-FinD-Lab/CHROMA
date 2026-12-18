@@ -52,5 +52,18 @@ class CoreChecks(unittest.TestCase):
         self.assertLessEqual(chosen.metrics['edge_conflict_ratio'],.08)
         self.assertLessEqual(chosen.metrics['local_conflict_p95'],.35)
 
+    def test_two_edge_star_graph_coloring_and_merging(self):
+        # Regression check for 2-edge [2, 2] edge_index tensors: star 0-1, 0-2
+        edge=torch.tensor([[0,0],[1,2]],dtype=torch.long)
+        coloring=independent_set_coloring(edge,3)
+        assert_proper_coloring(edge,3,coloring)
+        self.assertNotEqual(int(coloring[0]),int(coloring[1]))
+        self.assertNotEqual(int(coloring[0]),int(coloring[2]))
+        initial=build_initial_partition(edge,3,coloring,hard_max_group_ratio=.7).group
+        states=generate_soft_path(edge,3,initial,global_conflict_cap=.08,local_conflict_p95_cap=.35,
+                                  max_group_ratio_cap=.7,audit_top_b=128,lambda_local=.5)
+        self.assertEqual(states[0].metrics['num_edges'],2)
+        self.assertEqual(states[0].metrics['same_color_edges'],0)
+
 
 if __name__=='__main__': unittest.main()

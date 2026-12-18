@@ -4,9 +4,9 @@ Preserves the actual Python set iteration order used to resolve degree ties.
 It does not substitute lowest-node-ID ties or another coloring strategy.
 The only change is caching degree counts and doing the same argmin in NumPy.
 """
-import time
 import numpy as np
 import networkx as nx
+
 
 def maximal_independent_set_cached(G):
     result = set()
@@ -31,19 +31,12 @@ def maximal_independent_set_cached(G):
 
 def cached_independent_strategy(G, colors):
     remaining_nodes = set(G)
-    index = 0
-    start = time.time()
     while remaining_nodes:
         nodes = maximal_independent_set_cached(G.subgraph(remaining_nodes))
         remaining_nodes -= nodes
-        print(f'Color class {index}: {len(nodes)} nodes; remaining={len(remaining_nodes)}; '
-              f'seconds={time.time()-start:.1f}', flush=True)
-        index += 1
         yield from nodes
 
 def verify_equivalence():
-    import contextlib
-    import io
     from networkx.algorithms.coloring.greedy_coloring import _maximal_independent_set
     graphs = [nx.empty_graph(150), nx.path_graph(200), nx.complete_graph(45),
               nx.star_graph(200), nx.complete_bipartite_graph(35,80), nx.cycle_graph(150)]
@@ -56,7 +49,6 @@ def verify_equivalence():
     for graph in graphs:
         assert _maximal_independent_set(graph) == maximal_independent_set_cached(graph)
         reference = nx.coloring.greedy_color(graph, strategy='independent_set')
-        with contextlib.redirect_stdout(io.StringIO()):
-            actual = nx.coloring.greedy_color(graph, strategy=cached_independent_strategy)
-        assert reference == actual, 'CHROMA requires the canonical independent-set coloring'
+        actual = nx.coloring.greedy_color(graph, strategy=cached_independent_strategy)
+        assert reference == actual, 'CHROMP requires the canonical independent-set coloring'
     return len(graphs)

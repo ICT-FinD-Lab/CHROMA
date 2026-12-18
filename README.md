@@ -19,8 +19,8 @@ GRASP, and the independent-noise baseline.
 Use Python 3.11. Clone the repository and run all commands from its root.
 
 ```bash
-git clone https://github.com/ICT-FinD-Lab/CHROMA.git
-cd CHROMA
+git clone https://github.com/ICT-FinD-Lab/CHROMP.git
+cd CHROMP
 python -m venv .venv
 source .venv/bin/activate
 ```

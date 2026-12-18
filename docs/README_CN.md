@@ -17,8 +17,8 @@
 使用 Python 3.11。克隆后在仓库根目录执行以下命令。
 
 ```bash
-git clone https://github.com/ICT-FinD-Lab/CHROMA.git
-cd CHROMA
+git clone https://github.com/ICT-FinD-Lab/CHROMP.git
+cd CHROMP
 python -m venv .venv
 source .venv/bin/activate
 ```

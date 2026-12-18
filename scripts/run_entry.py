@@ -39,6 +39,8 @@ def main():
         folder=Path('groups')/plan['dataset']; folder.mkdir(parents=True)
         torch.save(group,folder/f'{plan["dataset"]}_{plan["method"].lower()}.pt')
     epochs=[]; attack_values=[]; started=time.time()
+    adaptive = plan['attack_backend'] == 'adaptive'
+    release = {}
     original_add=logger_module.Logger.add_result
     def log_epoch(self,run,result):
         original_add(self,run,result)
@@ -69,17 +71,22 @@ def main():
 
     original_init=GraphAttacker.__init__
     def init_attacker(self,*args,**kwargs):
-        assert not args and kwargs['args'].attack_pair_samples==0
+        assert not args and kwargs['args'].attack_pair_samples == (200_000 if adaptive else 0)
         print(f'Evaluation backend: {plan["attack_backend"]}',flush=True)
         if plan['attack_backend']=='dense_exact':
             graph=kwargs['graph']
             edge,_=remove_self_loops(graph['edge_index'])
             kwargs['A_vec']=to_dense_adj(edge,max_num_nodes=graph['num_nodes']).reshape(-1).to(kwargs['device_auc'])
-        else: kwargs['A_vec']=torch.empty(0)
+        elif not adaptive:
+            kwargs['A_vec']=torch.empty(0)
         original_init(self,**kwargs)
     GraphAttacker.__init__=init_attacker
     dense_embedding_auc = GraphAttacker.embedding_auc
     def tracked_embedding_auc(self):
+        if adaptive:
+            # All held-out scores use the very same draw from the selected checkpoint.
+            release.update(embeddings=self.H_A, edge_index=self.A.cpu(), split=self.split_idx,
+                           group=group if plan['group_file'] else None)
         if plan['attack_backend']=='blockwise_exact':
             from exact_auc import exact_auc
             result=exact_auc(self.H_A,self.A,block=256,
@@ -99,13 +106,21 @@ def main():
                                       'protocol_sha256')}
     if plan['group_file']:
         result['group_sha256'] = plan['group_sha256']
-    result.update(raw_auc=raw,auc_sep=max(raw,1-raw),accuracy=selected['test_acc'],
+    if plan.get('alpha') is not None:
+        result['alpha'] = plan['alpha']
+    if adaptive:
+        from diagnostics.adaptive import evaluate
+        result.update(evaluate(**release))
+    else:
+        result.update(raw_auc=raw, auc_sep=max(raw, 1-raw))
+    result.update(accuracy=selected['test_acc'],
                   validation_accuracy=selected['valid_acc'],selected_epoch=selected['epoch'],
                   elapsed_seconds=time.time()-started,
                   split_sha256=hashlib.sha256(Path('actual_split.npz').read_bytes()).hexdigest(),
                   torch_version=torch.__version__,numpy_version=np.__version__,
                   device=str(torch.cuda.get_device_name(0)) if plan['device']!='cpu' else 'cpu')
-    Path('result.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+    output = Path('adaptive.json' if adaptive else 'result.json')
+    output.write_text(json.dumps(result, indent=2, allow_nan=False)+'\n', encoding='utf-8')
 
 
 if __name__=='__main__': main()

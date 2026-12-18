@@ -1,4 +1,4 @@
-"""Train and evaluate USP, GRASP, or CHROMA with the main experiment settings."""
+"""Train and evaluate USP, GRASP, or CHROMP on a benchmark graph."""
 import argparse
 import hashlib
 import json
@@ -25,13 +25,28 @@ def make_plan(args):
         raise ValueError('sigma must be finite and nonnegative')
     if args.seed < 0:
         raise ValueError('seed must be nonnegative')
+    alpha = getattr(args, 'alpha', None)
+    adaptive = getattr(args, 'adaptive', False)
+    if alpha is not None:
+        if canonical_method(args.method) != 'CHROMA' or args.sigma == 0:
+            raise ValueError('--alpha requires CHROMP with positive sigma')
+        if not 0 <= alpha <= 1:
+            raise ValueError('--alpha must be in [0, 1]')
     if args.sigma == 0:
         method = 'CLEAN'
     else:
         if args.method == 'CLEAN':
             raise ValueError('CLEAN requires --sigma 0')
-        method = canonical_method(args.method)
+        method = 'USP' if alpha == 0 else canonical_method(args.method)
+    partial = alpha is not None and 0 < alpha < 1
+    backend = 'blockwise_exact' if args.dataset == 'ogbn-arxiv' else 'dense_exact'
+    if adaptive:
+        backend = 'adaptive'
     run_id = f'{args.dataset}_{args.backbone}_{method}_sigma{args.sigma:g}_seed{args.seed}'
+    if partial:
+        run_id += f'_alpha{alpha}'
+    if adaptive:
+        run_id += '_adaptive'
     if args.smoke:
         run_id += '_smoke'
     work = args.output.resolve()/run_id
@@ -40,7 +55,8 @@ def make_plan(args):
                '--device', '0','--runs','1','--seed',str(args.seed),'--save_model',
                '--defence_sigma',str(args.sigma),'--defence_p','0.7' if method=='GRASP' else '0.0',
                '--defence_k','1.5','--defence_limit','--defence_stage_train','--defence_stage_test',
-               '--attack_pair_samples','0','--attack_node_scope','all']
+               '--attack_pair_samples', '200000' if adaptive else '0',
+               '--attack_node_scope', 'selector_all' if adaptive else 'all']
     if args.device == 'cpu': command.append('--cpu')
     elif not args.device.isdecimal(): raise ValueError('device must be a GPU index or cpu')
     for key,value in profile.items():
@@ -51,12 +67,17 @@ def make_plan(args):
     group = None
     if method=='CHROMA':
         group = args.groups.resolve()/f'{args.dataset}.npy'
-        command += ['--defense_group_noise','--defense_group_algorithm','chroma',
+        if partial:
+            command += ['--static_correlated_noise', '--static_correlation_use_group_file',
+                        '--correlation_rho', str(alpha)]
+        else:
+            command.append('--defense_group_noise')
+        command += ['--defense_group_algorithm','chroma',
                     '--group_dir',(work/'groups').as_posix()]
     return dict(dataset=args.dataset,backbone=args.backbone,method=method,sigma=args.sigma,seed=args.seed,
                 smoke=args.smoke,device=args.device,work_dir=str(work),group_file=str(group) if group else None,
                 data_dir=str(args.data_dir.resolve()),epochs=2 if args.smoke else profile['epochs'],
-                attack_backend='blockwise_exact' if args.dataset=='ogbn-arxiv' else 'dense_exact',
+                attack_backend=backend,alpha=(alpha if partial else 1.0) if method=='CHROMA' else None,
                 training_args=command,profile=profile,
                 profile_file_sha256=sha(ROOT/'configs/main_table.json'),
                 chroma_config_sha256=sha(ROOT/'configs/chroma.json'))
@@ -67,7 +88,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dataset', choices=sorted(profiles), default='cora')
     p.add_argument('--backbone',choices=['gcn','gat'],default='gcn')
-    p.add_argument('--method',type=canonical_method,choices=['USP','GRASP','CHROMA','CLEAN'],default='CHROMA')
+    p.add_argument('--method', type=canonical_method, choices=['USP','GRASP','CHROMA','CLEAN'],
+                   metavar='{USP,GRASP,CHROMP,CLEAN}', default='CHROMA', help='Default: CHROMP')
+    p.add_argument('--alpha', type=float, help='CHROMP shared variance fraction (default 1, 0 gives USP)')
+    p.add_argument('--adaptive', action='store_true', help='Evaluate on disjoint validation and test pairs')
     p.add_argument('--sigma',type=float,default=1.)
     p.add_argument('--seed',type=int,default=0)
     p.add_argument('--device',default='0',help='CUDA device index, or cpu')
@@ -123,8 +147,10 @@ def main():
     if result.returncode:
         print((work/'train.log').read_text(encoding='utf-8')[-5000:],file=sys.stderr)
         raise SystemExit(result.returncode)
-    if not (work/'result.json').is_file(): raise RuntimeError('Training returned without result.json')
-    print((work/'result.json').read_text(encoding='utf-8'))
+    output = work / ('adaptive.json' if a.adaptive else 'result.json')
+    if not output.is_file():
+        raise RuntimeError(f'Training returned without {output.name}')
+    print(output.read_text(encoding='utf-8'))
 
 
 if __name__=='__main__': main()

@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from .metrics import evaluate_partition, remap_groups, simple_undirected_edges
+from .metrics import CachedPartitionEvaluator, remap_groups
 
 
 @dataclass
@@ -19,31 +19,14 @@ class PathState:
     merge_score: float | None
 
 
-def _pair_matrices(
-    group: torch.Tensor, edges: torch.Tensor, num_nodes: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    colors = int(group.max()) + 1
-    sizes = torch.bincount(group, minlength=colors).double()
-    counts = torch.zeros(colors * colors, dtype=torch.float64)
-    local = torch.zeros(colors * colors, dtype=torch.float64)
-    if len(edges):
-        degree = torch.zeros(num_nodes, dtype=torch.float64)
-        ones = torch.ones(len(edges), dtype=torch.float64)
-        degree.scatter_add_(0, edges[:, 0], ones)
-        degree.scatter_add_(0, edges[:, 1], ones)
-        left = group[edges[:, 0]]; right = group[edges[:, 1]]
-        lo = torch.minimum(left, right); hi = torch.maximum(left, right)
-        flat = lo * colors + hi
-        counts.scatter_add_(0, flat, ones)
-        weights = 1.0 / degree[edges[:, 0]].clamp_min(1.0) + 1.0 / degree[edges[:, 1]].clamp_min(1.0)
-        local.scatter_add_(0, flat, weights)
-    return sizes, counts.view(colors, colors), local.view(colors, colors)
-
-
-def _merged(group: torch.Tensor, left: int, right: int) -> torch.Tensor:
+def _merged_dense(group: torch.Tensor, left: int, right: int) -> torch.Tensor:
+    """Merge two groups and close the gap in the dense label sequence."""
+    if not 0 <= left < right <= int(group.max()):
+        raise ValueError("invalid merge labels")
     candidate = group.clone()
     candidate[candidate == right] = left
-    return remap_groups(candidate)
+    candidate[candidate > right] -= 1
+    return candidate
 
 
 def generate_soft_path(
@@ -60,36 +43,37 @@ def generate_soft_path(
 ) -> list[PathState]:
     if audit_top_b < 1:
         raise ValueError("audit_top_b must be positive")
-    edges = simple_undirected_edges(edge_index, num_nodes)
+    evaluator = CachedPartitionEvaluator(edge_index, num_nodes)
     group = remap_groups(initial_group)
-    initial_metrics = evaluate_partition(edges, num_nodes, group)
+    initial_metrics = evaluator.evaluate(group)
     adaptive_max_group = min(
         0.95,
         max(max_group_ratio_cap, float(initial_metrics["max_group_ratio"]) + 0.02),
     )
     states = [PathState(0, group.clone(), initial_metrics, None, None)]
-    while int(group.max()) + 1 > minimum_colors:
-        sizes, inter_edges, local_cost = _pair_matrices(group, edges, num_nodes)
+    while group.numel() and int(group.max()) + 1 > minimum_colors:
+        # Rank pairs using Python scalars to avoid a tensor operation per pair.
+        sizes, inter_edges, local_cost = (x.tolist() for x in evaluator.pair_matrices(group))
         colors = len(sizes)
         ranked: list[tuple[float, int, int]] = []
         for left in range(colors):
             for right in range(left + 1, colors):
-                merged_size = float(sizes[left] + sizes[right])
+                merged_size = sizes[left] + sizes[right]
                 if merged_size / num_nodes > adaptive_max_group:
                     continue
-                delta_edges = float(inter_edges[left, right])
+                delta_edges = inter_edges[left][right]
                 predicted = states[-1].metrics["same_color_edges"] + delta_edges
-                if len(edges) and predicted / len(edges) > global_conflict_cap:
+                if evaluator.num_edges and predicted / evaluator.num_edges > global_conflict_cap:
                     continue
-                delta_nonedges = float(sizes[left] * sizes[right]) - delta_edges
-                denominator = delta_edges + lambda_local * float(local_cost[left, right]) + 1.0
+                delta_nonedges = sizes[left] * sizes[right] - delta_edges
+                denominator = delta_edges + lambda_local * local_cost[left][right] + 1.0
                 ranked.append((delta_nonedges / denominator, left, right))
         if not ranked:
             break
         chosen: tuple[float, int, int, torch.Tensor, dict[str, Any]] | None = None
         for score, left, right in sorted(ranked, reverse=True)[:audit_top_b]:
-            candidate = _merged(group, left, right)
-            metrics = evaluate_partition(edges, num_nodes, candidate)
+            candidate = _merged_dense(group, left, right)
+            metrics = evaluator.evaluate(candidate)
             if (
                 metrics["edge_conflict_ratio"] <= global_conflict_cap
                 and metrics["local_conflict_p95"] <= local_conflict_p95_cap
@@ -109,8 +93,6 @@ def generate_soft_path(
             raise RuntimeError("edge conflicts must be monotonic")
         states.append(PathState(len(states), group.clone(), metrics, (left, right), score))
     return states
-
-
 
 
 def structural_knee_metadata(
@@ -135,9 +117,6 @@ def structural_knee_metadata(
     a riskier, deeper merge.  If either normalization denominator is zero (or
     the path only contains the hard state), the hard state is the documented
     fallback.
-
-    No AUC, ACC, label, embedding, backbone, sigma, or validation result is
-    accepted by this function.
     """
     if not states:
         raise ValueError("states must contain at least the hard state")

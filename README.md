@@ -1,15 +1,15 @@
-# CHROMA
+# CHROMP
 
 *Coloring-based Graph Reconstruction Defense with Organized Merging of Perturbation*
 
 [中文说明](docs/README_CN.md) · [Quick start](#quick-start) · [Experiment settings](docs/experiments.md) · [Reference results](results/README.md)
 
-CHROMA uses graph coloring and constrained merging to decide which nodes share
-Gaussian noise when defending against graph reconstruction from node embedding
-similarities.
+**CHROMP** protects graph structure against reconstruction from node embedding similarities.
+It colors the graph to group nonadjacent nodes, then merges groups under size and
+edge-conflict constraints. Nodes in each group share a Gaussian noise vector.
 
 To try it, start with the [two-epoch Cora example on CPU](#run-a-cpu-check).
-The [reproduction section](#reproduce-the-experiments) shows how to run CHROMA,
+The [reproduction section](#reproduce-the-experiments) shows how to run CHROMP,
 GRASP, and the independent-noise baseline.
 
 ## Quick start
@@ -47,7 +47,7 @@ Verify the supplied inputs and run two epochs of training and evaluation on Cora
 
 ```bash
 python scripts/verify_data.py
-python main.py --dataset cora --method CHROMA --device cpu --smoke
+python main.py --dataset cora --method CHROMP --device cpu --smoke
 ```
 
 ## Reproduce the experiments
@@ -57,7 +57,7 @@ python main.py --dataset cora --method CHROMA --device cpu --smoke
 ```bash
 python main.py --dataset cora --backbone gcn --method USP --sigma 1.0 --seed 0 --device 0
 python main.py --dataset cora --backbone gcn --method GRASP --sigma 1.0 --seed 0 --device 0
-python main.py --dataset cora --backbone gcn --method CHROMA --sigma 1.0 --seed 0 --device 0
+python main.py --dataset cora --backbone gcn --method CHROMP --sigma 1.0 --seed 0 --device 0
 ```
 
 The same commands support `citeseer`, `pubmed`, `amazon-computer`, `amazon-photo`, `coauthor-cs`,
@@ -66,12 +66,12 @@ Datasets are downloaded to `data/`; use `--data-dir PATH` to reuse existing data
 
 ### ogbn-arxiv
 
-Construct the CHROMA partition before training:
+Construct the CHROMP partition before training:
 
 ```bash
 python prepare_groups.py --dataset ogbn-arxiv
 python main.py --dataset ogbn-arxiv --backbone gcn --method GRASP --sigma 1.0 --seed 0 --device 0
-python main.py --dataset ogbn-arxiv --backbone gcn --method CHROMA --sigma 1.0 --seed 0 --device 0
+python main.py --dataset ogbn-arxiv --backbone gcn --method CHROMP --sigma 1.0 --seed 0 --device 0
 ```
 
 ### Main table
@@ -91,19 +91,22 @@ Each training run writes its log, checkpoint, and metrics to `runs/`. To
 summarize your own completed runs, use `--input runs --output results/my_summary.csv`.
 See [reference results](results/README.md) for the main comparison and controls.
 
+To reproduce the [partition study](docs/experiments.md#partition-runtime-and-stability) or
+[adaptive evaluations](docs/experiments.md#adaptive-evaluations), see the experiment settings.
+
 ## Repository structure
 
 | Path | Purpose |
 | --- | --- |
 | [`main.py`](main.py), [`train.py`](train.py) | Experiment launcher and training loop |
-| [`coloring/`](coloring/), [`model.py`](model.py) | Build CHROMA groups and apply noise to node embeddings |
+| [`coloring/`](coloring/), [`model.py`](model.py) | Build CHROMP groups and apply noise to node embeddings |
 | [`configs/`](configs/), [`assets/`](assets/) | Experiment settings, partitions, and data splits |
 | [`scripts/`](scripts/), [`tests/`](tests/) | Experiment commands, input verification, and tests |
 | [`results/`](results/), [`summarize.py`](summarize.py) | Per-seed reference results and summary tool |
 
 See [the code guide](docs/code.md) for module details and the files produced by each run.
 
-## Citation
+## GRASP citation
 
 ```bibtex
 @inproceedings{guo2025grasp,
@@ -118,7 +121,7 @@ See [the code guide](docs/code.md) for module details and the files produced by 
 
 ## Acknowledgements
 
-CHROMA builds on [GRASP (Guo et al., KDD 2025)](https://doi.org/10.1145/3711896.3736992)
+CHROMP builds on [GRASP (Guo et al., KDD 2025)](https://doi.org/10.1145/3711896.3736992)
 and its [original implementation](https://github.com/ZhiyuZone/GRASP). The code
 uses [PyTorch](https://pytorch.org/), [PyTorch Geometric](https://pyg.org/),
 [OGB](https://ogb.stanford.edu/), and [NetworkX](https://networkx.org/).

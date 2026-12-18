@@ -43,6 +43,8 @@ class SummaryChecks(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(), 'Formal runs: 1. Cells: 1. Incomplete cells: 1.')
                     with output.open(newline='') as handle:
                         row, = csv.DictReader(handle)
+                    self.assertEqual(row['auc_sep_std_pct'], '')
+                    self.assertEqual(row['accuracy_std_pct'], '')
                     self.assertEqual((row['n'], row['seeds'], row['complete_five_seed']),
                                      ('1', '0', 'False'))
 
@@ -60,6 +62,26 @@ class SummaryChecks(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(error, result.stderr)
                     self.assertFalse(output.exists())
+
+    def test_sharing_fractions_get_distinct_summary_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp)/'runs.csv', Path(tmp)/'output.csv'
+            with src.open('w', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow(['dataset', 'backbone', 'method', 'sigma', 'seed', 'raw_auc',
+                                 'accuracy', 'smoke', 'protocol_sha256', 'alpha'])
+                for alpha, prefix in [(.5, 'a'), (.75, 'b'), (1., 'c')]:
+                    for seed in range(5):
+                        writer.writerow(['cora', 'gcn', 'CHROMP', 1, seed, .6 + seed/100,
+                                         .7, False, prefix*64, alpha])
+            subprocess.run([sys.executable, str(ROOT/'summarize.py'), '--input', str(src),
+                            '--output', str(dst)], capture_output=True, check=True)
+            with dst.open(newline='') as f:
+                records = list(csv.DictReader(f))
+            self.assertEqual({r['method'] for r in records}, {'CHROMP-0.5', 'CHROMP-0.75', 'CHROMA'})
+            for row in records:
+                self.assertEqual(row['complete_five_seed'], 'True')
+                self.assertAlmostEqual(float(row['auc_sep_std_pct']), 2.5**.5)
 
     def test_orientation_is_applied_before_averaging(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -153,6 +175,8 @@ class SummaryChecks(unittest.TestCase):
             self.assertEqual(len(rows), 234)
             self.assertTrue(all(row['complete_five_seed'] == 'True' for row in rows))
             self.assertEqual({row['method'] for row in rows}, {'CLEAN', 'GRASP', 'CHROMA', 'USP'})
+            pubmed_gcn_05 = next(r for r in rows if (r['dataset'], r['backbone'], r['method'], float(r['sigma'])) == ('pubmed', 'gcn', 'CHROMA', 0.5))
+            self.assertAlmostEqual(float(pubmed_gcn_05['auc_sep_std_pct']), 2.3424, places=3)
             output.unlink()
             source.write_bytes(contents + b'\n')
             result = subprocess.run(cmd, capture_output=True, text=True)

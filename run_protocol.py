@@ -5,8 +5,13 @@ import re
 
 
 def canonical_method(name):
-    """Use the current method names for CLI input and summary rows."""
-    return {'TGRASP': 'CHROMA', 'TGRASP-default': 'CHROMA-default'}.get(name, name)
+    """Use the canonical repository method IDs for paper ('CHROMP') and legacy ('TGRASP') inputs."""
+    return {
+        'CHROMP': 'CHROMA',
+        'CHROMP-default': 'CHROMA-default',
+        'TGRASP': 'CHROMA',
+        'TGRASP-default': 'CHROMA-default',
+    }.get(name, name)
 
 
 def check_digest(value):
@@ -42,6 +47,11 @@ def protocol_digest(launch):
                     code_sha256={path: digest for path, digest in launch['code_sha256'].items()
                                  if path not in ('summarize.py', 'run_protocol.py')})
     if canonical_method(launch['method']) == 'CHROMA':
+        if 'alpha' in launch:
+            args = launch['training_args']
+            expected = float(args[args.index('--correlation_rho') + 1]) if '--correlation_rho' in args else 1.0
+            if launch['alpha'] != expected:
+                raise ValueError('Shared variance differs from the recorded training arguments')
         settings['group_sha256'] = check_digest(launch.get('group_sha256'))
         # The original field name is part of previously recorded protocol IDs.
         config_key = launch['method'].lower() + '_config_sha256'

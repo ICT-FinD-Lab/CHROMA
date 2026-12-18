@@ -13,6 +13,8 @@ from .metrics import assert_proper_coloring, evaluate_partition, remap_groups, s
 def independent_set_coloring(
     edge_index: torch.Tensor,
     num_nodes: int,
+    *,
+    strategy="independent_set",
 ) -> torch.Tensor:
     """Reproduce the project's canonical NetworkX ``independent_set`` coloring.
 
@@ -25,7 +27,7 @@ def independent_set_coloring(
     graph = nx.Graph()
     graph.add_nodes_from(range(num_nodes))
     graph.add_edges_from(edges.tolist())
-    coloring = nx.coloring.greedy_color(graph, strategy="independent_set")
+    coloring = nx.coloring.greedy_color(graph, strategy=strategy)
     group = torch.tensor(
         [coloring.get(node, -1) for node in range(num_nodes)],
         dtype=torch.long,
@@ -33,7 +35,7 @@ def independent_set_coloring(
     if bool((group < 0).any()):
         raise RuntimeError("canonical independent_set did not color every node")
     group = remap_groups(group)
-    assert_proper_coloring(edges, num_nodes, group)
+    assert_proper_coloring(edges.t(), num_nodes, group)
     return group
 
 

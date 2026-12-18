@@ -1,5 +1,6 @@
 """Offline checks for the partition study and validation-oriented evaluations."""
 from argparse import Namespace
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -16,6 +17,7 @@ from coloring.metrics import simple_undirected_edges
 from diagnostics.adaptive import correlation, evaluate, oriented_auc
 from fast_independent import cached_independent_strategy
 from main import make_plan
+from prepare_groups import permutation_study, construct, recolor
 from run_protocol import protocol_digest
 from scripts.summarize_adaptive import DEV, EXPECTED, summarize
 
@@ -33,6 +35,16 @@ class PartitionChecks(unittest.TestCase):
         for graph in (nx.empty_graph(8), nx.cycle_graph(10), nx.gnp_random_graph(25, .25, seed=1)):
             expected = nx.coloring.greedy_color(graph, strategy='independent_set')
             self.assertEqual(nx.coloring.greedy_color(graph, strategy=cached_independent_strategy), expected)
+
+    def test_permutation_report(self):
+        nodes = torch.arange(12)
+        edges = torch.stack((nodes, nodes.roll(1)))
+        config = json.loads((ROOT / 'configs/chroma.json').read_text())
+        states, knee = construct(edges, 12, recolor(edges, 12), config)
+        group = states[knee['selected_index']].group
+        report = permutation_study(edges, 12, group, config, 3)
+        self.assertEqual(report['ARI']['min'], min(r['ARI'] for r in report['permutations']))
+        self.assertTrue(all(r['constraints_satisfied'] for r in report['permutations']))
 
     def test_path_normalizes_once_and_counts_each_edge_once(self):
         # Repeated edges, both directions, a self-loop and an isolated node.

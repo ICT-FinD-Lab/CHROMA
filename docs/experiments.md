@@ -99,8 +99,8 @@ python prepare_groups.py --dataset cora --output rebuilt_groups --threads 1 --re
 In `rebuilt_groups/cora.json`, `post_coloring_seconds` covers size splitting,
 constrained merging and knee selection. The ten permutations each start from
 a fresh coloring. The program maps the groups back to the original node order
-before computing the adjusted Rand index (ARI). It reports ARI and structural
-contrast `J` as means and sample standard deviations.
+before computing the adjusted Rand index (ARI). The report includes the mean and minimum ARI,
+and the mean and sample standard deviation of the structural contrast `J`.
 
 Use `--groups rebuilt_groups/initial` to train without merging, or
 `--groups rebuilt_groups` to train with the selected partition.

@@ -56,7 +56,8 @@ def permutation_study(edge, n, reference, cfg, count):
         rows.append(dict(seed=seed, selected_step=selected.step, constraints_satisfied=feasible,
                          J=metrics['nonedge_share_ratio'] - metrics['edge_conflict_ratio'],
                          ARI=float(adjusted_rand_score(reference.numpy(), mapped.numpy()))))
-    return dict(J=summarize([row['J'] for row in rows]), ARI=summarize([row['ARI'] for row in rows]),
+    ari = [row['ARI'] for row in rows]
+    return dict(J=summarize([row['J'] for row in rows]), ARI=dict(min=min(ari), **summarize(ari)),
                 permutations=rows)
 
 
@@ -111,6 +112,7 @@ def main():
         reference = selected.group
     report = dict(
         dataset=a.dataset, config=cfg, threads=threads, num_nodes=n,
+        initial_groups=states[0].metrics['num_colors'], selected_groups=selected.metrics['num_colors'],
         scaffold_source='packaged ogbn-arxiv scaffold' if pre_split else 'independent-set coloring',
         seconds=time.perf_counter() - started, selected_metrics=selected.metrics,
         value_sha256=hashlib.sha256(reference.numpy().tobytes()).hexdigest(), knee=knee,
